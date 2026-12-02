@@ -21,8 +21,10 @@ data_dir = "~/.purchasing-automation"
 timeout_seconds = 5.0
 
 [logging]
+# Logs go to the rotating file by default. Set console_enabled=true for live logs.
 # File and Console thresholds are independent. Use DEBUG in the file for diagnostics.
 level = "INFO"
+console_enabled = false
 console_level = "INFO"
 max_bytes = 2000000
 backup_count = 3

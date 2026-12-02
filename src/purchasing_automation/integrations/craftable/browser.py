@@ -101,10 +101,12 @@ class CraftableBot:
             for selected_store in selected:
                 store, route = routes[name_key(selected_store)]
                 url = f"{self.config.base_url}/buyer/2/{route}/orders/list"
+                logger.info("Reading current Craftable orders for %s", store)
                 try:
                     driver.get(url)
                     available = self._vendors_on_page(driver)
                 except Exception as exc:
+                    logger.exception("Could not read the Craftable order list for %s", store)
                     yield DownloadResult(store, status="failed", message=f"Could not read order list: {exc}")
                     continue
                 counts = Counter(name_key(name) for name in available)
@@ -123,6 +125,7 @@ class CraftableBot:
                         order = self._read_order(driver, url, store, vendor)
                         yield DownloadResult(store, vendor, order=order)
                     except Exception as exc:
+                        logger.exception("Could not read the Craftable order for %s/%s", store, vendor)
                         yield DownloadResult(store, vendor, "failed", message=f"Could not read order: {exc}")
 
     def _table_rows(self, driver) -> list[Any]:

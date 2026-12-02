@@ -58,7 +58,7 @@ def _parse_config(data: dict[str, Any], base_dir: Path) -> AppConfig:
     allowed = {
         "cli": {"title", "prompt", "history_enabled", "mouse_support", "max_console_lines"},
         "paths": {"data_dir", "history_file", "log_file", "database_file", "craftable_snapshots"},
-        "logging": {"level", "console_level", "max_bytes", "backup_count"},
+        "logging": {"level", "console_level", "console_enabled", "max_bytes", "backup_count"},
         "database": {"timeout_seconds"},
         "craftable": {"base_url", "username_env", "password_env", "headless", "timeout_seconds", "stores"},
     }

@@ -8,6 +8,22 @@ from tests.logging_helpers import LoggingTestCase
 
 
 class LoggingTests(LoggingTestCase):
+    def test_default_logging_writes_diagnostics_and_tracebacks_only_to_the_file(self):
+        messages = []
+        with self.manager(level="DEBUG", console_level="DEBUG") as manager, manager.subscribe(messages.append):
+            logger = manager.get_logger("craftable")
+            logger.debug("Browser diagnostics")
+            try:
+                raise RuntimeError("Order table missing")
+            except RuntimeError:
+                logger.exception("Could not read current orders")
+            manager.flush()
+            self.assertFalse(manager.status()["Console enabled"])
+        self.assertEqual(messages, [])
+        self.assertIn("Browser diagnostics", self.text())
+        self.assertIn("RuntimeError: Order table missing", self.text())
+        self.assertIn("Logging stopped", self.text())
+
     def test_headless_logging_runs_with_cli_and_terminal_imports_blocked(self):
         script = textwrap.dedent('''
             import importlib.abc
@@ -41,7 +57,7 @@ class LoggingTests(LoggingTestCase):
         self.assertEqual(list(self.root.iterdir()), [])
 
     def test_child_loggers_have_independent_console_and_file_thresholds(self):
-        manager = self.manager(level="DEBUG", console_level="WARNING")
+        manager = self.manager(level="DEBUG", console_level="WARNING", console_enabled=True)
         messages = []
         with manager, manager.subscribe(messages.append):
             logger = get_logger("vendors.sysco")
@@ -59,7 +75,7 @@ class LoggingTests(LoggingTestCase):
             self.assertIn("Delivery is late", messages[0])
 
     def test_console_can_be_more_verbose_than_the_file(self):
-        manager = self.manager(level="ERROR", console_level="DEBUG")
+        manager = self.manager(level="ERROR", console_level="DEBUG", console_enabled=True)
         messages = []
         with manager, manager.subscribe(messages.append):
             manager.get_logger("orders").debug("Console diagnostics")
@@ -70,7 +86,7 @@ class LoggingTests(LoggingTestCase):
             self.assertTrue(any("Console diagnostics" in message for message in messages))
 
     def test_traceback_is_in_the_file_but_not_the_console(self):
-        manager = self.manager()
+        manager = self.manager(console_enabled=True)
         messages = []
         with manager, manager.subscribe(messages.append):
             try:
@@ -116,7 +132,7 @@ class LoggingTests(LoggingTestCase):
                 self.manager().start()
 
     def test_subscriptions_detach_and_failed_displays_do_not_interrupt_logging(self):
-        manager = self.manager()
+        manager = self.manager(console_enabled=True)
         messages = []
 
         def disconnected(message):

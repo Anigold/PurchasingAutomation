@@ -99,15 +99,12 @@ class LogManager:
                 datefmt="%Y-%m-%dT%H:%M:%S%z",
             ))
             self.session_id = uuid4().hex[:12]
-            self._handlers = [
-                file_handler, _ConsoleHandler(self._publish, self.config.console_level)
-            ]
+            self._handlers = [file_handler]
+            if self.config.console_enabled:
+                self._handlers.append(_ConsoleHandler(self._publish, self.config.console_level))
             self._previous_level = self.logger.level
             self._previous_propagate = self.logger.propagate
-            self.logger.setLevel(min(
-                logging.getLevelName(self.config.level),
-                logging.getLevelName(self.config.console_level),
-            ))
+            self.logger.setLevel(min(handler.level for handler in self._handlers))
             self.logger.propagate = False
             for handler in self._handlers:
                 handler.addFilter(_SessionFilter(self.session_id))
@@ -147,6 +144,7 @@ class LogManager:
         return {
             "File": self.config.file,
             "File level": self.config.level,
+            "Console enabled": self.config.console_enabled,
             "Console level": self.config.console_level,
             "Rotation size (bytes)": self.config.max_bytes,
             "Rotated backups": self.config.backup_count,

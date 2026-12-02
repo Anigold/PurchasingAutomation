@@ -48,7 +48,8 @@ class ConfigurationTests(TestCase):
     def test_invalid_settings_fail_instead_of_silently_using_defaults(self):
         for text in ['[cli]\nunknown=true', '[cli]\nhistory_enabled="yes"',
                      '[cli]\nmax_console_lines=0', '[paths]\ndata_dir=3',
-                     '[logging]\nlevel="LOUD"', '[logging]\nlevel=[]', '[other]\nx=1', '[cli']:
+                     '[logging]\nlevel="LOUD"', '[logging]\nlevel=[]', '[logging]\nconsole_enabled="false"',
+                     '[logging]\nconsole_enabled=1', '[other]\nx=1', '[cli']:
             with self.subTest(text=text):
                 with self.assertRaises(ConfigurationError):
                     load_config(self.write("invalid.toml", text), environ={})

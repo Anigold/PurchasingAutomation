@@ -83,6 +83,28 @@ assuming it is a counting unit or conversion. SKU strings retain leading zeroes.
 Quantities and prices use Decimal; an explicit source line total of zero remains
 zero. Malformed lines fail the whole order instead of disappearing from the import.
 
+## Logging
+
+Logs go to `~/.purchasing-automation/logs/purchasing.log` by default. Run
+`purchasing logs --status` to see the configured absolute path. Browser retrieval
+failures include the store/vendor context and full tracebacks in the file.
+Synchronization logs also record failed download results and the final summary.
+
+For more detail, update the existing sections in `purchasing.toml`:
+
+```toml
+[paths]
+log_file = "./logs/purchasing.log"
+
+[logging]
+level = "DEBUG"
+console_enabled = false
+```
+
+Relative log paths resolve against the configuration file. File logs rotate at
+about 2 MB with three backups by default. Set `console_enabled = true` to display
+live logs in the terminal as well. Command results and error messages remain visible.
+
 ## Transactions and reports
 
 Each order and its new catalog/master records save in one transaction. A failed

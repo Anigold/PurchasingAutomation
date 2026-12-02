@@ -1,11 +1,14 @@
 """Validate the legacy table contract with DOM doubles; never contact Craftable."""
 
 import importlib.util
+from pathlib import Path
+from tempfile import TemporaryDirectory
 from unittest import TestCase, skipUnless
 from unittest.mock import MagicMock
 
 from purchasing_automation.integrations.craftable.browser import CraftableBot
 from purchasing_automation.integrations.craftable.config import CraftableConfig
+from purchasing_automation.logging import LoggingConfig, LogManager
 
 
 @skipUnless(importlib.util.find_spec("selenium"), "Install .[craftable] for browser adapter tests")
@@ -116,7 +119,13 @@ class CraftableBrowserTests(TestCase):
 
     def test_malformed_line_fails_the_order_without_dropping_line_data(self):
         self.bad_lines = True
-        row = list(self.bot.download_orders(["Triphammer"]))[0]
+        with TemporaryDirectory() as folder:
+            file = Path(folder) / "purchasing.log"
+            with LogManager(LoggingConfig(file=file)):
+                row = list(self.bot.download_orders(["Triphammer"]))[0]
+            logged = file.read_text()
+        self.assertIn("Could not read the Craftable order for Triphammer/Supplier", logged)
+        self.assertIn("Traceback (most recent call last)", logged)
         self.assertEqual(row.status, "failed")
         self.assertIn("expected columns", row.message)
 
