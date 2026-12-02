@@ -16,6 +16,7 @@ from prompt_toolkit.key_binding import KeyBindings
 from prompt_toolkit.layout import Float, FloatContainer, HSplit, Layout, VSplit, Window
 from prompt_toolkit.layout.containers import ConditionalContainer
 from prompt_toolkit.layout.controls import FormattedTextControl
+from prompt_toolkit.layout.dimension import Dimension
 from prompt_toolkit.layout.menus import CompletionsMenu
 from prompt_toolkit.output import Output
 from prompt_toolkit.shortcuts import clear
@@ -69,11 +70,11 @@ class TerminalUI:
             completer=ThreadedCompleter(CLICompleter(cli)), history=_history(cli),
             complete_while_typing=True,
         )
-        self.details_frame = Frame(self.details, title="Details (F7)")
+        self.details_frame = Frame(self.details, title="Details (F7)", width=Dimension(weight=2))
         # On narrow terminals, keep the console and command field usable.
         self._show_details = Condition(lambda: self.application.output.get_size().columns >= 80)
         body = HSplit([
-            VSplit([Frame(self.console, title="Console (F6)"),
+            VSplit([Frame(self.console, title="Console (F6)", width=Dimension(weight=1)),
                     ConditionalContainer(self.details_frame, filter=self._show_details)], padding=1),
             Frame(self.command_field, title="Command (F8)"),
             Window(FormattedTextControl(self._footer), height=1, style="class:footer"),
