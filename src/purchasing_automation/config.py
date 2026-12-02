@@ -11,6 +11,7 @@ from typing import Any, Mapping
 from .cli.config import CLIConfig, CLIConfigurationError
 from .database import DatabaseConfig, DatabaseConfigurationError
 from .logging import LoggingConfig, LoggingConfigurationError
+from .integrations.craftable.config import CraftableConfig, CraftableConfigurationError
 
 
 class ConfigurationError(ValueError):
@@ -23,6 +24,8 @@ class AppConfig:
     cli: CLIConfig
     logging: LoggingConfig
     database: DatabaseConfig
+    craftable: CraftableConfig
+    craftable_snapshot_dir: Path
 
 
 def load_config(
@@ -54,9 +57,10 @@ def load_config(
 def _parse_config(data: dict[str, Any], base_dir: Path) -> AppConfig:
     allowed = {
         "cli": {"title", "prompt", "history_enabled", "mouse_support", "max_console_lines"},
-        "paths": {"data_dir", "history_file", "log_file", "database_file"},
+        "paths": {"data_dir", "history_file", "log_file", "database_file", "craftable_snapshots"},
         "logging": {"level", "console_level", "max_bytes", "backup_count"},
         "database": {"timeout_seconds"},
+        "craftable": {"base_url", "username_env", "password_env", "headless", "timeout_seconds", "stores"},
     }
     for section, values in data.items():
         if section not in allowed:
@@ -87,6 +91,9 @@ def _parse_config(data: dict[str, Any], base_dir: Path) -> AppConfig:
             file=paths.get("database_file", data_dir / "purchasing.sqlite3"),
             **data.get("database", {}),
         )
-    except (CLIConfigurationError, LoggingConfigurationError, DatabaseConfigurationError) as exc:
+        craftable = CraftableConfig(**data.get("craftable", {}))
+    except (CLIConfigurationError, LoggingConfigurationError, DatabaseConfigurationError,
+            CraftableConfigurationError) as exc:
         raise ConfigurationError(str(exc)) from exc
-    return AppConfig(data_dir=data_dir, cli=cli, logging=logging, database=database)
+    return AppConfig(data_dir=data_dir, cli=cli, logging=logging, database=database, craftable=craftable,
+                     craftable_snapshot_dir=paths.get("craftable_snapshots", data_dir / "craftable/snapshots"))

@@ -8,11 +8,11 @@ from pathlib import Path
 from typing import Sequence
 
 from . import __version__
-from .application import create_cli
+from .application import create_cli, create_services
 from .cli.registry import CommandRegistrationError
 from .cli.terminal import write_result
 from .config import ConfigurationError, load_config
-from .database import Database, DatabaseError
+from .database import DatabaseError
 from .logging import LogManager
 
 
@@ -29,9 +29,10 @@ def main(argv: Sequence[str] | None = None) -> int:
     try:
         config = load_config(options.config)
         with LogManager(config.logging) as log_manager:
-            database = Database(config.database)
-            database.initialize()
-            with create_cli(config.cli, services={"logging": log_manager, "database": database},
+            services = create_services(config)
+            services["database"].initialize()
+            services["logging"] = log_manager
+            with create_cli(config.cli, services=services,
                             logger=log_manager.get_logger("cli")) as cli:
                 if options.command:
                     with log_manager.subscribe(lambda message: print(message, file=sys.stderr, flush=True)):

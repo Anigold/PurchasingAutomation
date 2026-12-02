@@ -59,6 +59,7 @@ closed. Forced cancellation of synchronous browser operations is not included.
 | `logs --status` | Show log location, levels, rotation settings, and session ID |
 | `db [--status]` | Show the database file, schema version, and domain record counts |
 | `db --init` | Create or migrate the configured database while preserving existing records |
+| `sync craftable orders` | Pull current Craftable orders, match catalog items, and save to SQLite |
 | `clear [console\|details\|both]` | Clear panels; defaults to both |
 | `exit` / `quit` | End the session |
 
@@ -105,6 +106,27 @@ configurations. `CLIConfig` owns only command input and terminal settings;
 `LoggingConfig` owns log destinations, levels, and rotation. `DatabaseConfig`
 owns the database file and connection timeout. The application loader maps the
 TOML sections and paths into these configurations.
+
+## Craftable synchronization
+
+The first synchronization workflow pulls current orders. It generates local IDs,
+reuses one imported order per Store + Vendor, and updates that current record on
+repeat runs. Craftable order tables are single-page tables; no remote domain IDs
+or pagination are assumed. A dry run validates without saving purchasing data.
+
+```bash
+python -m pip install -e ".[craftable]"
+purchasing sync craftable orders --stores Triphammer --create-items --dry-run
+```
+
+Configure store navigation under `[craftable.stores]` and set `CRAFTABLE_USERNAME`
+and `CRAFTABLE_PASSWORD`. Browser sessions open only for an explicit live sync.
+Unknown items fail unless `--create-items` is selected; new items need counting-unit
+and purchase-conversion setup. Other orders continue if one import fails.
+
+The included `examples/craftable-orders.json` can be replayed with `--from-file`
+without a browser or credentials. See [Craftable synchronization](docs/craftable-sync.md)
+for setup, identity rules, capture/replay, transaction behavior, and remaining readers.
 
 ## Domains
 

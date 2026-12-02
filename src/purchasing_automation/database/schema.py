@@ -134,7 +134,16 @@ MIGRATIONS: tuple[tuple[str, ...], ...] = ((
     "CREATE INDEX audit_items_item ON audit_items(item_id)",
     "CREATE INDEX tasks_store_done ON tasks(store_id, done)",
     "CREATE INDEX tasks_vendor ON tasks(vendor_id)",
-),)
+), (
+    "ALTER TABLE order_items ADD COLUMN pack_size TEXT",
+    """CREATE TABLE order_imports (
+        source TEXT NOT NULL CHECK(length(trim(source)) > 0),
+        store_id TEXT NOT NULL REFERENCES stores(id),
+        vendor_id TEXT NOT NULL REFERENCES vendors(id),
+        order_id INTEGER NOT NULL UNIQUE REFERENCES orders(id) ON DELETE CASCADE,
+        PRIMARY KEY(source, store_id, vendor_id)
+    )""",
+))
 
 
 def migrate(connection: sqlite3.Connection) -> int:

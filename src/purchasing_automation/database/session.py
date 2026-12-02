@@ -10,6 +10,7 @@ from ..domain import Item
 from .errors import DatabaseError, DataIntegrityError
 from .repositories.catalog import ItemRepository, StoreRepository, VendorRepository
 from .repositories.operations import AuditRepository, OrderRepository, TaskRepository, TransferRepository
+from .repositories.imports import OrderImportRepository
 
 
 class Session:
@@ -23,6 +24,7 @@ class Session:
         self.vendors = VendorRepository(self)
         self.items = ItemRepository(self)
         self.orders = OrderRepository(self)
+        self.order_imports = OrderImportRepository(self)
         self.transfers = TransferRepository(self)
         self.audits = AuditRepository(self)
         self.tasks = TaskRepository(self)

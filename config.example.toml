@@ -15,6 +15,7 @@ data_dir = "~/.purchasing-automation"
 # history_file = "./data/history"
 # log_file = "./logs/purchasing.log"
 # database_file = "./data/purchasing.sqlite3"
+# craftable_snapshots = "./data/craftable/snapshots"
 
 [database]
 timeout_seconds = 5.0
@@ -25,3 +26,20 @@ level = "INFO"
 console_level = "INFO"
 max_bytes = 2000000
 backup_count = 3
+
+[craftable]
+base_url = "https://app.craftable.com"
+username_env = "CRAFTABLE_USERNAME"
+password_env = "CRAFTABLE_PASSWORD"
+headless = false
+timeout_seconds = 45
+
+# Navigation settings from the original bot; these are not local domain IDs.
+# Verify these routes against your account before the first live run.
+[craftable.stores]
+Bakery = "14376"
+Downtown = "14373"
+Easthill = "14374"
+Triphammer = "14375"
+Collegetown = "14372"
+Syracuse = "22879"
