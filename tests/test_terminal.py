@@ -145,7 +145,9 @@ class TerminalTests(IsolatedAsyncioTestCase):
                     raise RuntimeError("Test worker timed out")
                 return CommandResult.text("Download complete")
 
-        with LogManager(LoggingConfig(file=self.config.history_file.parent / "logs/purchasing.log")) as manager:
+        logging_config = LoggingConfig(file=self.config.history_file.parent / "logs/purchasing.log",
+                                       console_enabled=True)
+        with LogManager(logging_config) as manager:
             with create_cli(self.config, services={"logging": manager}) as cli, create_pipe_input() as pipe:
                 cli.register_command(Progress)
                 ui = TerminalUI(cli, input=pipe, output=DummyOutput(), console_messages=manager)

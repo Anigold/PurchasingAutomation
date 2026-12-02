@@ -330,10 +330,14 @@ The file also includes source filenames, line numbers, and full exception
 tracebacks. Command lifecycle records include the command name, exit status,
 and elapsed time; raw command argument lists are not recorded.
 
-INFO, WARNING, and ERROR messages appear live in the Console panel, including
-messages produced by automation worker threads. Console updates are delivered
-on the UI thread. In plain and single-command modes, logs go to stderr while
-command output stays on stdout. Full tracebacks are kept in the file.
+Logs go to the rotating file by default, including messages from automation worker
+threads and full exception tracebacks. The default file is
+`~/.purchasing-automation/logs/purchasing.log`; `logs --status` shows the configured
+absolute path. Commands continue to display their results and error messages.
+
+Set `logging.console_enabled = true` to display logs live in the Console panel
+as well. Console updates are delivered on the UI thread. In plain and
+single-command modes, enabled console logs go to stderr.
 
 The existing `logging.level` setting controls file verbosity. Console verbosity
 and file rotation are configured independently:
@@ -341,12 +345,14 @@ and file rotation are configured independently:
 ```toml
 [logging]
 level = "DEBUG"
+console_enabled = false
 console_level = "INFO"
 max_bytes = 2000000
 backup_count = 3
 ```
 
-Both levels default to INFO. Supported levels are DEBUG, INFO, WARNING, ERROR,
+Console logging defaults to disabled; both level settings default to INFO.
+Supported levels are DEBUG, INFO, WARNING, ERROR,
 and CRITICAL, with case-insensitive configuration. Rotation defaults to about
 2 MB per file with three backups (`purchasing.log.1` through `.3`). Size and
 backup count must be positive integers. Change the settings and restart the CLI

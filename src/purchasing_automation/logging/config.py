@@ -17,9 +17,12 @@ class LoggingConfig:
     console_level: str = "INFO"
     max_bytes: int = 2_000_000
     backup_count: int = 3
+    console_enabled: bool = False
 
     def __post_init__(self) -> None:
         object.__setattr__(self, "file", Path(self.file).expanduser().resolve())
+        if not isinstance(self.console_enabled, bool):
+            raise LoggingConfigurationError("logging.console_enabled must be a boolean.")
         for name in ("level", "console_level"):
             value = getattr(self, name)
             if not isinstance(value, str) or value.upper() not in {

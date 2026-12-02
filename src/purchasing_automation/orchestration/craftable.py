@@ -80,11 +80,15 @@ class CraftableSynchronization:
         allowed_stores = {name_key(value) for value in stores}
         allowed_vendors = {name_key(value) for value in vendors}
         report = SyncReport(dry_run=dry_run)
+        logger.info("Starting Craftable order sync (stores=%s, vendors=%s, dry_run=%s)", stores, vendors, dry_run)
         seen: set[tuple[str, str]] = set()
         downloads = iter(source.download_orders(stores, vendors))
         try:
             for downloaded in downloads:
                 if downloaded.status != "ready":
+                    log = logger.error if downloaded.status == "failed" else logger.info
+                    log("Craftable %s/%s: %s. %s", downloaded.store, downloaded.vendor,
+                        downloaded.status, downloaded.message)
                     report.results.append(SyncResult(downloaded.store, downloaded.vendor, downloaded.status,
                                                      downloaded.message))
                     continue
