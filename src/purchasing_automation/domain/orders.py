@@ -54,6 +54,11 @@ class OrderItem(_ItemWrapper):
     def total_cost(self, value: Number | None) -> None:
         self._total_override = optional_decimal(value, "Line total")
 
+    @property
+    def total_cost_override(self) -> Decimal | None:
+        """The source-supplied amount, or None when pricing is calculated."""
+        return self._total_override
+
     def __repr__(self) -> str:
         return (f"OrderItem(item={self.item!r}, sku={self.sku!r}, quantity={self.quantity}, "
                 f"cost_per={self.cost_per}, total_cost={self.total_cost})")
@@ -65,6 +70,7 @@ class Order:
     vendor: str
     date: str
     items: list[OrderItem] = field(default_factory=list)
+    id: int | None = None
 
     def __post_init__(self) -> None:
         self.store = required_text(self.store, "Order store")

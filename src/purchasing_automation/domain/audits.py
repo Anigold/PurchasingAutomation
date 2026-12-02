@@ -47,6 +47,7 @@ class Audit:
     audit_type: str
     auditor: str
     items: list[AuditItem] = field(default_factory=list)
+    id: int | None = None
 
     def __post_init__(self) -> None:
         self.store = required_text(self.store, "Audit store")

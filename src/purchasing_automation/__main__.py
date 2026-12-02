@@ -12,6 +12,7 @@ from .application import create_cli
 from .cli.registry import CommandRegistrationError
 from .cli.terminal import write_result
 from .config import ConfigurationError, load_config
+from .database import Database, DatabaseError
 from .logging import LogManager
 
 
@@ -28,7 +29,9 @@ def main(argv: Sequence[str] | None = None) -> int:
     try:
         config = load_config(options.config)
         with LogManager(config.logging) as log_manager:
-            with create_cli(config.cli, services={"logging": log_manager},
+            database = Database(config.database)
+            database.initialize()
+            with create_cli(config.cli, services={"logging": log_manager, "database": database},
                             logger=log_manager.get_logger("cli")) as cli:
                 if options.command:
                     with log_manager.subscribe(lambda message: print(message, file=sys.stderr, flush=True)):
@@ -36,7 +39,7 @@ def main(argv: Sequence[str] | None = None) -> int:
                     write_result(result)
                     return result.exit_code
                 return cli.start(plain=options.plain, console_messages=log_manager)
-    except (ConfigurationError, CommandRegistrationError, OSError) as exc:
+    except (ConfigurationError, CommandRegistrationError, DatabaseError, OSError) as exc:
         print(f"Error: {exc}", file=sys.stderr)
         return 2
     except (KeyboardInterrupt, EOFError):

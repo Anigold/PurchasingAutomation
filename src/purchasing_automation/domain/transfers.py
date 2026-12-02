@@ -37,6 +37,7 @@ class Transfer:
     origin: str
     destination: str
     transfer_date: str
+    id: int | None = None
 
     def __post_init__(self) -> None:
         self.origin = required_text(self.origin, "Transfer origin")

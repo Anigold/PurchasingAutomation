@@ -10,9 +10,14 @@ max_console_lines = 2000
 
 [paths]
 data_dir = "~/.purchasing-automation"
-# Defaults: <data_dir>/history and <data_dir>/logs/purchasing.log
+# Defaults: <data_dir>/history, <data_dir>/logs/purchasing.log,
+# and <data_dir>/purchasing.sqlite3
 # history_file = "./data/history"
 # log_file = "./logs/purchasing.log"
+# database_file = "./data/purchasing.sqlite3"
+
+[database]
+timeout_seconds = 5.0
 
 [logging]
 # File and Console thresholds are independent. Use DEBUG in the file for diagnostics.

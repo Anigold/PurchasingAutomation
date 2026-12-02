@@ -1,7 +1,7 @@
 # PurchasingAutomation
 
 A Python toolkit for purchasing and inventory automations, with independent
-domain models, logging, and a command framework with a terminal interface.
+domain models, SQLite persistence, logging, and a command framework with a terminal interface.
 Craftable, vendor ordering, and email integrations connect as separate services.
 
 ## Install and run
@@ -57,6 +57,8 @@ closed. Forced cancellation of synchronous browser operations is not included.
 | `about` | Show version, paths, and connected service names |
 | `logs [--lines N]` | Show recent lines from the current log file in Details |
 | `logs --status` | Show log location, levels, rotation settings, and session ID |
+| `db [--status]` | Show the database file, schema version, and domain record counts |
+| `db --init` | Create or migrate the configured database while preserving existing records |
 | `clear [console\|details\|both]` | Clear panels; defaults to both |
 | `exit` / `quit` | End the session |
 
@@ -92,15 +94,17 @@ Configuration selection, in order:
 
 Relative paths resolve against the selected configuration file's directory.
 By default, data is under `~/.purchasing-automation`, history is `history`, and
-logs are `logs/purchasing.log` within that directory. History can be disabled in
+logs are `logs/purchasing.log` within that directory. The database defaults to
+`purchasing.sqlite3` in the same directory. History can be disabled in
 configuration. Startup creates directories only when needed; importing or
 constructing the CLI does not write files. Local configuration and runtime data
 are excluded from Git.
 
-`load_config()` returns an `AppConfig` with separate `cli` and `logging`
+`load_config()` returns an `AppConfig` with separate `cli`, `logging`, and `database`
 configurations. `CLIConfig` owns only command input and terminal settings;
-`LoggingConfig` owns log destinations, levels, and rotation. The application
-loader maps the existing TOML sections and paths into these two configurations.
+`LoggingConfig` owns log destinations, levels, and rotation. `DatabaseConfig`
+owns the database file and connection timeout. The application loader maps the
+TOML sections and paths into these configurations.
 
 ## Domains
 
@@ -167,7 +171,8 @@ constructing a line; vendor SKUs remain separate from catalog IDs.
 
 Prices and fractional quantities accept Decimal, strings, integers, and floats and are normalized
 to finite Decimal values. An omitted order-line total follows quantity × price
-as those values change. An explicit total, including zero, preserves the amount
+as those values change. `total_cost_override` exposes the raw optional override.
+An explicit total, including zero, preserves the amount
 reported by the source; assigning `None` restores calculated pricing. Order
 totals are derived from current lines instead of a cached initialization value.
 Signed quantities and prices can represent returns or credits. Currency rounding
@@ -189,6 +194,109 @@ task keys merge by vendor/store; custom task keys also include the title.
 
 The package imports only the Python standard library and other domain modules.
 It creates no files, log handlers, browser sessions, or database connections.
+
+## Database
+
+The independent `purchasing_automation.database` package stores all seven domains
+using Python's standard-library SQLite driver. Starting the application creates
+the configured database and applies pending schema migrations. No database
+server or additional Python dependency is required. To inspect it:
+
+```bash
+purchasing db --init
+purchasing db --status
+```
+
+Override its location and lock-wait timeout in `purchasing.toml`:
+
+```toml
+[paths]
+database_file = "./data/purchasing.sqlite3"
+
+[database]
+timeout_seconds = 5.0
+```
+
+Relative database paths resolve against the configuration file. The default is
+`~/.purchasing-automation/purchasing.sqlite3`. Configuration loading and Database
+construction do not create files; initialization or the first session does.
+Runtime databases and their journal files are excluded from Git.
+
+| Repository | Stored records |
+| --- | --- |
+| `session.stores` | Stores and ordered contacts |
+| `session.vendors` | Vendors, contacts, ordering methods, schedules, delivery days, and store account IDs |
+| `session.items` | Catalog items, aliases, store quantities, and vendor sources |
+| `session.orders` | Orders and ordered lines, including explicit price overrides |
+| `session.transfers` | Transfer headers and ordered quantities |
+| `session.audits` | Audit headers and ordered counts, including uncounted values |
+| `session.tasks` | Work tasks, completion state, due fields, and optional store/vendor links |
+
+Each repository provides `save`, `get`, `list`, and `delete`. `save` returns the
+record ID, updates records with an existing identity, and replaces their owned
+collections atomically. `get` returns `None` when missing; `delete` returns a
+boolean. `list` defaults to 100 records, accepts `limit` (1–1000) and `offset`,
+and has domain-specific filters such as `items.list(search="flour")`,
+`orders.list(store="Bakery", vendor="Supplier")`, and `tasks.list(done=False)`.
+
+Store, vendor, and item IDs are strings. A store without an ID receives one on
+save. Orders, transfers, audits, and tasks have optional integer `id` fields;
+new records receive an ID on save, and saving an unknown explicit integer ID
+raises `RecordNotFoundError`. These IDs are assigned back to the domain object.
+Generated IDs are restored to `None` if the session rolls back.
+
+Save master records before referencing them. Order, transfer, audit, and task
+store/vendor names resolve to saved master IDs, with case-insensitive matching.
+Store and vendor names are unique. Item names can repeat; catalog IDs identify
+items. Item source `item_id` values must match the owning Item, and their
+store/vendor IDs must exist. Descriptive names in store/source metadata are
+preserved as supplied. Operational lines store catalog IDs and never overwrite
+catalog items implicitly. Save catalog edits explicitly through `session.items`.
+
+```python
+from decimal import Decimal
+from pathlib import Path
+from purchasing_automation.database import Database
+from purchasing_automation.domain import Item, Order, OrderItem, Store, Vendor
+
+database = Database(Path("data/purchasing.sqlite3"))
+with database.session() as session:
+    session.stores.save(Store("Bakery", id="BAKERY"))
+    session.vendors.save(Vendor("Supplier", "SUPPLIER"))
+    flour = Item("FLOUR", "Flour", count_unit="lb")
+    session.items.save(flour)
+    order = Order("Bakery", "Supplier", "2026-12-02", [
+        OrderItem(flour, sku="VENDOR-FLOUR", quantity="1.5", cost_per="12.40"),
+    ])
+    order_id = session.orders.save(order)
+
+with database.session() as session:
+    loaded = session.orders.get(order_id)
+    assert loaded is not None
+    assert loaded.items[0].item is session.items.get("FLOUR")
+    assert loaded.total_cost == Decimal("18.60")
+```
+
+A session is one transaction: normal exit commits; an exception rolls back all
+its writes. Each aggregate save also uses a savepoint, so catching a failed save
+inside a session preserves earlier successful writes and the previous aggregate.
+In-memory field edits are not reverted by rollback; use a new session to reload
+the persisted state. Sessions share one catalog Item instance per ID, including
+items reached through orders, transfers, and audits. A new session reads fresh
+objects. Each session owns and closes its connection; the Database service can
+be injected into CLI workers, which must open their own sessions on their thread.
+
+Foreign keys reject missing references and prevent deletion of master records
+still used by other data. Deleting an aggregate removes its owned rows. Currency
+and quantities are saved as validated decimal text and reconstructed as Decimal,
+preserving precision, explicit zero price overrides, and `None` audit counts.
+Calculated order totals and combined-order matrices are derived when needed.
+
+Schema migrations live in `database/schema.py` and run transactionally in order;
+append a new migration for a future schema change. The database's `user_version`
+tracks the applied schema, and a newer unsupported schema fails clearly at
+startup. The database layer imports only the standard library and domain models.
+There is no legacy data import or external-service synchronization yet.
 
 ## Logging
 
@@ -376,10 +484,14 @@ failures are logged, and remaining hooks still run.
 | `cli/rendering.py` | Tables and other result formatting |
 | `cli/terminal.py` | Panel interface and plain prompt |
 | `cli/builtins/` | General CLI commands |
-| `commands/` | Application command adapters, including the `logs` viewer |
+| `commands/` | Application command adapters, including `logs` and `db` |
 | `domain/` | Independent orders, items, vendors, stores, transfers, audits, and tasks |
+| `database/connection.py` | Lazy initialization and per-session connection lifecycle |
+| `database/schema.py` | Versioned relational schema migrations |
+| `database/session.py` | Transaction scope and shared catalog Item instances |
+| `database/repositories/` | Domain mapping, CRUD, filters, and aggregate savepoints |
 | `application.py` | Application wiring |
-| `config.py` | Application configuration; composes CLI and logging settings |
+| `config.py` | Application configuration; composes CLI, logging, and database settings |
 | `logging/config.py` | Independent log destinations, levels, and rotation settings |
 | `logging/manager.py` | Named loggers, rotating files, session IDs, and message subscriptions |
 
@@ -396,4 +508,7 @@ malformed arguments, quoted-name completion, configuration, result rendering,
 shutdown, and actual terminal input
 through a simulated terminal. Isolation tests run each subsystem with imports of
 the other blocked, and verify that CLI shutdown leaves logging running. Tests
-do not contact Craftable, vendors, or email.
+also use temporary SQLite files to verify every domain's persistence, foreign keys,
+exact decimals, schema migration failures, rollback, pagination, shared Item
+references, worker sessions, and configured startup. Tests do not contact
+Craftable, vendors, or email.

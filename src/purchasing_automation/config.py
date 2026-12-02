@@ -1,4 +1,4 @@
-"""Application settings: compose the independent CLI and logging configurations."""
+"""Application settings: compose CLI, logging, and database configurations."""
 
 from __future__ import annotations
 
@@ -9,6 +9,7 @@ from pathlib import Path
 from typing import Any, Mapping
 
 from .cli.config import CLIConfig, CLIConfigurationError
+from .database import DatabaseConfig, DatabaseConfigurationError
 from .logging import LoggingConfig, LoggingConfigurationError
 
 
@@ -21,6 +22,7 @@ class AppConfig:
     data_dir: Path
     cli: CLIConfig
     logging: LoggingConfig
+    database: DatabaseConfig
 
 
 def load_config(
@@ -52,8 +54,9 @@ def load_config(
 def _parse_config(data: dict[str, Any], base_dir: Path) -> AppConfig:
     allowed = {
         "cli": {"title", "prompt", "history_enabled", "mouse_support", "max_console_lines"},
-        "paths": {"data_dir", "history_file", "log_file"},
+        "paths": {"data_dir", "history_file", "log_file", "database_file"},
         "logging": {"level", "console_level", "max_bytes", "backup_count"},
+        "database": {"timeout_seconds"},
     }
     for section, values in data.items():
         if section not in allowed:
@@ -80,6 +83,10 @@ def _parse_config(data: dict[str, Any], base_dir: Path) -> AppConfig:
             file=paths.get("log_file", data_dir / "logs/purchasing.log"),
             **data.get("logging", {}),
         )
-    except (CLIConfigurationError, LoggingConfigurationError) as exc:
+        database = DatabaseConfig(
+            file=paths.get("database_file", data_dir / "purchasing.sqlite3"),
+            **data.get("database", {}),
+        )
+    except (CLIConfigurationError, LoggingConfigurationError, DatabaseConfigurationError) as exc:
         raise ConfigurationError(str(exc)) from exc
-    return AppConfig(data_dir=data_dir, cli=cli, logging=logging)
+    return AppConfig(data_dir=data_dir, cli=cli, logging=logging, database=database)

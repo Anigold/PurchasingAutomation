@@ -20,6 +20,7 @@ class ToDo:
     notes: str | None = None
     due_time: str | None = None
     due_at: str | None = None
+    id: int | None = None
 
     def __post_init__(self) -> None:
         if self.kind not in {"vendor_order", "custom"}:
