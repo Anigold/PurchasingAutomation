@@ -125,19 +125,45 @@ ordering details, delivery schedules, minimums, and per-store vendor identifiers
 
 ```python
 from decimal import Decimal
-from purchasing_automation.domain import Order, OrderItem, order_to_transfer
+from purchasing_automation.domain import AuditItem, Item, Order, OrderItem, order_to_transfer
+
+flour = Item(id="FLOUR", name="Flour", count_unit="lb")
 
 order = Order(
     store="Triphammer",
     vendor="Commissary",
     date="2026-12-02",
-    items=[OrderItem(sku="FLOUR", name="Flour", quantity="1.5", cost_per="12.40")],
+    items=[OrderItem(item=flour, sku="VENDOR-FLOUR", quantity="1.5", cost_per="12.40")],
 )
 assert order.total_cost == Decimal("18.60")
 
 transfer = order_to_transfer(order, origin="Bakery")
 assert transfer.destination == "Triphammer"
+assert transfer.transfer_items[0].item is flour
+
+count = AuditItem(item=flour, on_hand="0")
+assert count.item_name == "Flour"
+assert count.count_unit == "lb"
 ```
+
+`OrderItem`, `TransferItem`, and `AuditItem` use composition: each requires an
+`Item` instance as its first argument (or `item=`). They retain that exact
+reference and own only their operational data: vendor SKU and pricing, transfer
+quantity, or audit count. All three expose read-only `item_id` and `name` views;
+audits also expose `item_name` and `count_unit` from the catalog item. Update
+catalog data through `.item`; changes are visible in every line wrapping it.
+Item IDs, names, and supplied counting units must be nonblank strings and are
+trimmed on construction and assignment. A missing counting unit remains `None`.
+Replacing `.item` requires another `Item` instance. Numeric validation applies
+on both construction and assignment for order, transfer, and audit values.
+
+This changes the line constructors: replace
+`OrderItem(sku, name, quantity, cost_per)` with
+`OrderItem(item, sku, quantity, cost_per)`, `TransferItem(name, quantity)` with
+`TransferItem(item, quantity)`, and `AuditItem(item_name, count_unit, on_hand)`
+with `AuditItem(item, on_hand)`. Adapters must resolve the catalog `Item` before
+constructing a line; vendor SKUs remain separate from catalog IDs.
+`StoreItemInfo` and `VendorItemInfo` remain metadata held by `Item`.
 
 Prices and fractional quantities accept Decimal, strings, integers, and floats and are normalized
 to finite Decimal values. An omitted order-line total follows quantity × price
@@ -148,10 +174,13 @@ Signed quantities and prices can represent returns or credits. Currency rounding
 is left to the relevant vendor/export adapter.
 
 `OrderCombiner.combine(orders)` builds the familiar item/store quantity matrix
-for a single vendor. The caller supplies compatible purchase units for an item.
+for a single vendor, grouping by catalog item ID and displaying item names.
+Distinct IDs with identical names stay separate; conflicting names for the same
+ID are rejected. The caller supplies compatible purchase units for an item.
 `Vendor.minimums_met(value=..., cases=...)` reports both minimums without blocking
 submission; the application supplies the applicable case count. Transfer
-conversion takes an explicit origin and creates new transfer lines.
+conversion takes an explicit origin and creates new transfer lines with
+independent quantities and shared catalog Item references.
 
 Audit types remain FULL/PARTIAL, and an uncounted quantity (`None` or blank input)
 stays distinct from an explicit zero. Dates, cutoff times, and task due times

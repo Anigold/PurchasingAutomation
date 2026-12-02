@@ -8,21 +8,22 @@ from dataclasses import dataclass, field
 from decimal import Decimal
 
 from ._values import Number, decimal_value, optional_decimal, required_text
+from .items import Item, _ItemWrapper
 
 
-class OrderItem:
-    """A line with a live calculated total or an explicit vendor-supplied amount.
+class OrderItem(_ItemWrapper):
+    """An Item plus a vendor SKU, quantity, and calculated or explicit amount.
 
     An explicit zero is a real override. Set total_cost to None to restore the
     quantity-times-price calculation after applying an override.
     """
 
-    __slots__ = ("sku", "name", "_quantity", "_cost_per", "_total_override")
+    __slots__ = ("sku", "_quantity", "_cost_per", "_total_override")
 
-    def __init__(self, sku: str, name: str, quantity: Number, cost_per: Number,
+    def __init__(self, item: Item, sku: str, quantity: Number, cost_per: Number,
                  total_cost: Number | None = None) -> None:
+        super().__init__(item)
         self.sku = sku
-        self.name = required_text(name, "Order item name")
         self.quantity = quantity
         self.cost_per = cost_per
         self.total_cost = total_cost
@@ -54,7 +55,7 @@ class OrderItem:
         self._total_override = optional_decimal(value, "Line total")
 
     def __repr__(self) -> str:
-        return (f"OrderItem(sku={self.sku!r}, name={self.name!r}, quantity={self.quantity}, "
+        return (f"OrderItem(item={self.item!r}, sku={self.sku!r}, quantity={self.quantity}, "
                 f"cost_per={self.cost_per}, total_cost={self.total_cost})")
 
 
@@ -87,19 +88,23 @@ class CombinedOrdersData:
 class OrderCombiner:
     @staticmethod
     def combine(orders: Iterable[Order]) -> CombinedOrdersData:
-        """Combine compatible purchase quantities for one vendor by item name/store."""
+        """Combine compatible purchase quantities for one vendor by item ID/store."""
         orders = list(orders)
         if not orders:
             raise ValueError("No orders to combine.")
         if len({order.vendor.casefold() for order in orders}) != 1:
             raise ValueError("Combined orders must belong to one vendor.")
         stores = sorted({order.store for order in orders})
+        names: dict[str, str] = {}
         quantities: dict[str, dict[str, Decimal]] = defaultdict(lambda: defaultdict(Decimal))
         for order in orders:
             for item in order.items:
-                quantities[item.name][order.store] += item.quantity
+                if item.item_id in names and names[item.item_id] != item.name:
+                    raise ValueError("Items with the same ID must have the same name.")
+                names[item.item_id] = item.name
+                quantities[item.item_id][order.store] += item.quantity
         return CombinedOrdersData(
             headers=["Item Name", *stores],
-            rows=[[name, *(values.get(store, Decimal("0")) for store in stores)]
-                  for name, values in sorted(quantities.items())],
+            rows=[[names[item_id], *(quantities[item_id].get(store, Decimal("0")) for store in stores)]
+                  for item_id in sorted(quantities, key=lambda key: (names[key], key))],
         )

@@ -5,20 +5,39 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 from decimal import Decimal
 
-from ._values import optional_decimal, required_text
+from ._values import Number, optional_decimal, required_text
+from .items import Item, _ItemWrapper
 
 AUDIT_TYPES = frozenset({"FULL", "PARTIAL"})
 
 
-@dataclass(slots=True)
-class AuditItem:
-    item_name: str
-    count_unit: str
-    on_hand: Decimal | None = None
+class AuditItem(_ItemWrapper):
+    """An Item and an optional count, expressed in the Item's counting unit."""
 
-    def __post_init__(self) -> None:
-        self.item_name = required_text(self.item_name, "Audit item name")
-        self.on_hand = optional_decimal(self.on_hand, "Audit quantity")
+    __slots__ = ("_on_hand",)
+
+    def __init__(self, item: Item, on_hand: Number | None = None) -> None:
+        super().__init__(item)
+        self.on_hand = on_hand
+
+    @property
+    def item_name(self) -> str:
+        return self.item.name
+
+    @property
+    def count_unit(self) -> str | None:
+        return self.item.count_unit
+
+    @property
+    def on_hand(self) -> Decimal | None:
+        return self._on_hand
+
+    @on_hand.setter
+    def on_hand(self, value: Number | None) -> None:
+        self._on_hand = optional_decimal(value, "Audit quantity")
+
+    def __repr__(self) -> str:
+        return f"AuditItem(item={self.item!r}, on_hand={self.on_hand})"
 
 
 @dataclass(slots=True)

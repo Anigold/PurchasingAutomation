@@ -43,6 +43,8 @@ class VendorItemInfo:
 
 @dataclass(slots=True)
 class Item:
+    """Shared catalog data; identity and counting units stay valid on edits."""
+
     id: str
     name: str
     category: str | None = None
@@ -55,6 +57,42 @@ class Item:
     notes: str | None = None
     aliases: list[str] = field(default_factory=list)
 
-    def __post_init__(self) -> None:
-        self.id = required_text(self.id, "Item ID")
-        self.name = required_text(self.name, "Item name")
+    def __setattr__(self, field: str, value: object) -> None:
+        if field == "id":
+            value = required_text(value, "Item ID")
+        elif field == "name":
+            value = required_text(value, "Item name")
+        elif field == "count_unit" and value is not None:
+            value = required_text(value, "Counting unit")
+        object.__setattr__(self, field, value)
+
+
+class _ItemWrapper:
+    """Shared Item reference and read-only views of its catalog identity.
+
+    Domain lines own operational values, while catalog edits go through Item.
+    Replacing the reference is allowed only with another Item.
+    """
+
+    __slots__ = ("_item",)
+
+    def __init__(self, item: Item) -> None:
+        self.item = item
+
+    @property
+    def item(self) -> Item:
+        return self._item
+
+    @item.setter
+    def item(self, value: Item) -> None:
+        if not isinstance(value, Item):
+            raise TypeError("item must be an Item instance.")
+        self._item = value
+
+    @property
+    def item_id(self) -> str:
+        return self.item.id
+
+    @property
+    def name(self) -> str:
+        return self.item.name

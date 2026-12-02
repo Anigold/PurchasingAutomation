@@ -27,7 +27,7 @@ def optional_decimal(value: Number | None, field: str) -> Decimal | None:
     return decimal_value(value, field)
 
 
-def required_text(value: str, field: str) -> str:
+def required_text(value: object, field: str) -> str:
     if not isinstance(value, str) or not value.strip():
         raise ValueError(f"{field} cannot be empty.")
     return value.strip()
