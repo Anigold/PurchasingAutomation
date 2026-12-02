@@ -6,7 +6,7 @@ import logging
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Any, Mapping
 
-from purchasing_automation.config import CLIConfig
+from .config import CLIConfig
 
 if TYPE_CHECKING:
     from .cli import CLI
@@ -24,4 +24,4 @@ class CommandContext:
         try:
             return self.services[name]
         except KeyError as exc:
-            raise LookupError(f"Automation service {name!r} is not configured.") from exc
+            raise LookupError(f"Service {name!r} is not configured.") from exc

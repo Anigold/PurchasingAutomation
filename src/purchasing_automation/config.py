@@ -1,66 +1,26 @@
-"""Runtime settings; paths belong here rather than in individual commands."""
+"""Application settings: compose the independent CLI and logging configurations."""
 
 from __future__ import annotations
 
 import os
 import tomllib
-from dataclasses import dataclass, field
+from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Mapping
 
+from .cli.config import CLIConfig, CLIConfigurationError
+from .logging import LoggingConfig, LoggingConfigurationError
+
 
 class ConfigurationError(ValueError):
-    """A selected configuration file cannot be used."""
+    """A selected application configuration file cannot be used."""
 
 
 @dataclass(frozen=True, slots=True)
-class CLIConfig:
-    title: str = "Purchasing Automation"
-    prompt: str = "Purchasing> "
-    data_dir: Path = field(default_factory=lambda: Path.home() / ".purchasing-automation")
-    history_file: Path | None = None
-    log_file: Path | None = None
-    history_enabled: bool = True
-    mouse_support: bool = True
-    max_console_lines: int = 2000
-    log_level: str = "INFO"
-    log_console_level: str = "INFO"
-    log_max_bytes: int = 2_000_000
-    log_backup_count: int = 3
-
-    def __post_init__(self) -> None:
-        data_dir = Path(self.data_dir).expanduser().resolve()
-        object.__setattr__(self, "data_dir", data_dir)
-        object.__setattr__(self, "history_file", self._path(self.history_file, data_dir / "history"))
-        object.__setattr__(self, "log_file", self._path(self.log_file, data_dir / "logs/purchasing.log"))
-        if not isinstance(self.title, str) or not self.title.strip():
-            raise ConfigurationError("cli.title must be a nonempty string.")
-        if not isinstance(self.prompt, str) or not self.prompt:
-            raise ConfigurationError("cli.prompt must be a nonempty string.")
-        for name in ("history_enabled", "mouse_support"):
-            if type(getattr(self, name)) is not bool:
-                raise ConfigurationError(f"cli.{name} must be a boolean.")
-        if type(self.max_console_lines) is not int or self.max_console_lines < 1:
-            raise ConfigurationError("cli.max_console_lines must be a positive integer.")
-        for field_name, setting in (("log_level", "level"), ("log_console_level", "console_level")):
-            value = getattr(self, field_name)
-            if not isinstance(value, str) or value.upper() not in {
-                "DEBUG", "INFO", "WARNING", "ERROR", "CRITICAL"
-            }:
-                raise ConfigurationError(
-                    f"logging.{setting} must be DEBUG, INFO, WARNING, ERROR, or CRITICAL."
-                )
-            object.__setattr__(self, field_name, value.upper())
-        for field_name, setting in (
-            ("log_max_bytes", "max_bytes"), ("log_backup_count", "backup_count")
-        ):
-            value = getattr(self, field_name)
-            if type(value) is not int or value < 1:
-                raise ConfigurationError(f"logging.{setting} must be a positive integer.")
-
-    @staticmethod
-    def _path(value: Path | None, default: Path) -> Path:
-        return Path(default if value is None else value).expanduser().resolve()
+class AppConfig:
+    data_dir: Path
+    cli: CLIConfig
+    logging: LoggingConfig
 
 
 def load_config(
@@ -68,7 +28,7 @@ def load_config(
     *,
     environ: Mapping[str, str] | None = None,
     cwd: Path | None = None,
-) -> CLIConfig:
+) -> AppConfig:
     """Prefer an explicit file, then PURCHASING_CONFIG, then ./purchasing.toml."""
     environ = os.environ if environ is None else environ
     cwd = Path.cwd() if cwd is None else cwd
@@ -76,7 +36,7 @@ def load_config(
     if selected is None:
         candidate = cwd / "purchasing.toml"
         if not candidate.exists():
-            return CLIConfig()
+            return _parse_config({}, cwd)
     else:
         candidate = Path(selected).expanduser()
         if not candidate.is_absolute():
@@ -86,7 +46,10 @@ def load_config(
             data = tomllib.load(stream)
     except (OSError, tomllib.TOMLDecodeError) as exc:
         raise ConfigurationError(f"Could not load configuration {candidate}: {exc}") from exc
+    return _parse_config(data, candidate.resolve().parent)
 
+
+def _parse_config(data: dict[str, Any], base_dir: Path) -> AppConfig:
     allowed = {
         "cli": {"title", "prompt", "history_enabled", "mouse_support", "max_console_lines"},
         "paths": {"data_dir", "history_file", "log_file"},
@@ -101,16 +64,22 @@ def load_config(
         if unknown:
             raise ConfigurationError(f"Unknown {section} setting(s): {', '.join(sorted(unknown))}")
 
-    values: dict[str, Any] = dict(data.get("cli", {}))
+    paths: dict[str, Path] = {}
     for name, value in data.get("paths", {}).items():
         if not isinstance(value, str) or not value.strip():
             raise ConfigurationError(f"paths.{name} must be a nonempty string.")
         resolved = Path(value).expanduser()
-        values[name] = resolved if resolved.is_absolute() else candidate.resolve().parent / resolved
-    logging_fields = {
-        "level": "log_level", "console_level": "log_console_level",
-        "max_bytes": "log_max_bytes", "backup_count": "log_backup_count",
-    }
-    for name, value in data.get("logging", {}).items():
-        values[logging_fields[name]] = value
-    return CLIConfig(**values)
+        paths[name] = (resolved if resolved.is_absolute() else base_dir / resolved).resolve()
+    data_dir = paths.get("data_dir", Path.home() / ".purchasing-automation").resolve()
+    try:
+        cli = CLIConfig(
+            history_file=paths.get("history_file", data_dir / "history"),
+            **data.get("cli", {}),
+        )
+        logging = LoggingConfig(
+            file=paths.get("log_file", data_dir / "logs/purchasing.log"),
+            **data.get("logging", {}),
+        )
+    except (CLIConfigurationError, LoggingConfigurationError) as exc:
+        raise ConfigurationError(str(exc)) from exc
+    return AppConfig(data_dir=data_dir, cli=cli, logging=logging)

@@ -18,8 +18,8 @@ class ConfigurationTests(TestCase):
 
     def test_default_settings_need_no_configuration_file(self):
         config = load_config(cwd=self.root, environ={})
-        self.assertEqual(config.prompt, "Purchasing> ")
-        self.assertEqual(config.history_file, config.data_dir / "history")
+        self.assertEqual(config.cli.prompt, "Purchasing> ")
+        self.assertEqual(config.cli.history_file, config.data_dir / "history")
         self.assertFalse(list(self.root.iterdir()))
 
     def test_paths_resolve_against_the_configuration_file(self):
@@ -29,17 +29,17 @@ class ConfigurationTests(TestCase):
         path.write_text('[paths]\ndata_dir="../runtime"\nhistory_file="history"\n', encoding="utf-8")
         config = load_config(path, environ={}, cwd=self.root)
         self.assertEqual(config.data_dir, self.root / "runtime")
-        self.assertEqual(config.history_file, folder / "history")
-        self.assertEqual(config.log_file, self.root / "runtime/logs/purchasing.log")
+        self.assertEqual(config.cli.history_file, folder / "history")
+        self.assertEqual(config.logging.file, self.root / "runtime/logs/purchasing.log")
 
     def test_explicit_file_overrides_environment_and_local_default(self):
         self.write("purchasing.toml", '[cli]\ntitle="Local"\n')
         environment = self.write("environment.toml", '[cli]\ntitle="Environment"\n')
         explicit = self.write("explicit.toml", '[cli]\ntitle="Explicit"\n')
         env = {"PURCHASING_CONFIG": str(environment)}
-        self.assertEqual(load_config(cwd=self.root, environ={}).title, "Local")
-        self.assertEqual(load_config(cwd=self.root, environ=env).title, "Environment")
-        self.assertEqual(load_config(explicit, cwd=self.root, environ=env).title, "Explicit")
+        self.assertEqual(load_config(cwd=self.root, environ={}).cli.title, "Local")
+        self.assertEqual(load_config(cwd=self.root, environ=env).cli.title, "Environment")
+        self.assertEqual(load_config(explicit, cwd=self.root, environ=env).cli.title, "Explicit")
 
     def test_missing_selected_file_reports_the_path(self):
         with self.assertRaisesRegex(ConfigurationError, "missing.toml"):

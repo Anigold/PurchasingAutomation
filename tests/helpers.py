@@ -3,7 +3,7 @@ from tempfile import TemporaryDirectory
 from unittest import TestCase
 
 from purchasing_automation.application import create_cli
-from purchasing_automation.config import CLIConfig
+from purchasing_automation.cli.config import CLIConfig
 
 
 class CLITestCase(TestCase):
@@ -11,6 +11,6 @@ class CLITestCase(TestCase):
         directory = TemporaryDirectory()
         self.addCleanup(directory.cleanup)
         self.root = Path(directory.name)
-        self.config = CLIConfig(data_dir=self.root, history_enabled=False)
+        self.config = CLIConfig(history_file=self.root / "history", history_enabled=False)
         self.cli = create_cli(self.config)
         self.addCleanup(self.cli.close)

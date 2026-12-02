@@ -1,6 +1,7 @@
 import asyncio
 import threading
 from dataclasses import replace
+from contextlib import contextmanager
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from unittest import IsolatedAsyncioTestCase
@@ -12,8 +13,8 @@ from prompt_toolkit.output import DummyOutput
 from purchasing_automation.application import create_cli
 from purchasing_automation.cli import Command, CommandResult
 from purchasing_automation.cli.terminal import TerminalUI
-from purchasing_automation.config import CLIConfig
-from purchasing_automation.logging_setup import LogManager
+from purchasing_automation.cli.config import CLIConfig
+from purchasing_automation.logging import LoggingConfig, LogManager
 
 
 async def eventually(predicate, timeout=3):
@@ -23,10 +24,38 @@ async def eventually(predicate, timeout=3):
 
 
 class TerminalTests(IsolatedAsyncioTestCase):
+    async def test_console_accepts_messages_from_a_non_logging_service(self):
+        class Notifications:
+            listener = None
+
+            @contextmanager
+            def subscribe(self, listener):
+                self.listener = listener
+                try:
+                    yield
+                finally:
+                    self.listener = None
+
+        source = Notifications()
+        with create_pipe_input() as pipe:
+            ui = TerminalUI(self.cli, input=pipe, output=DummyOutput(), console_messages=source)
+            running = asyncio.create_task(ui.run_async())
+            try:
+                await eventually(lambda: ui.application.is_running)
+                source.listener("External service notification")
+                await eventually(lambda: "External service notification" in ui.console.text)
+                pipe.send_text("exit\r")
+                await asyncio.wait_for(running, 3)
+                self.assertIsNone(source.listener)
+            finally:
+                if not running.done():
+                    ui.application.exit()
+                    await running
+
     async def asyncSetUp(self):
         directory = TemporaryDirectory()
         self.addCleanup(directory.cleanup)
-        self.config = CLIConfig(data_dir=Path(directory.name), history_enabled=False)
+        self.config = CLIConfig(history_file=Path(directory.name) / "history", history_enabled=False)
         self.cli = create_cli(self.config)
         self.addCleanup(self.cli.close)
 
@@ -116,10 +145,10 @@ class TerminalTests(IsolatedAsyncioTestCase):
                     raise RuntimeError("Test worker timed out")
                 return CommandResult.text("Download complete")
 
-        with LogManager(self.config) as manager:
-            with create_cli(self.config, log_manager=manager) as cli, create_pipe_input() as pipe:
+        with LogManager(LoggingConfig(file=self.config.history_file.parent / "logs/purchasing.log")) as manager:
+            with create_cli(self.config, services={"logging": manager}) as cli, create_pipe_input() as pipe:
                 cli.register_command(Progress)
-                ui = TerminalUI(cli, input=pipe, output=DummyOutput())
+                ui = TerminalUI(cli, input=pipe, output=DummyOutput(), console_messages=manager)
                 append = ui.append_console
                 write_threads = []
 

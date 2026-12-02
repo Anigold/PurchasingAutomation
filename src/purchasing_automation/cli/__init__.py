@@ -2,7 +2,8 @@
 
 from .cli import CLI
 from .command import Command, CommandParser
+from .config import CLIConfig
 from .context import CommandContext
 from .result import CommandResult
 
-__all__ = ["CLI", "Command", "CommandContext", "CommandParser", "CommandResult"]
+__all__ = ["CLI", "CLIConfig", "Command", "CommandContext", "CommandParser", "CommandResult"]

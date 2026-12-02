@@ -7,26 +7,20 @@ import shlex
 import time
 from collections.abc import Callable, Mapping, Sequence
 from types import MappingProxyType
-from typing import TYPE_CHECKING, Any
-
-from purchasing_automation.config import CLIConfig
-from purchasing_automation.logging_setup import get_logger
+from typing import Any
 
 from .command import Command, CommandHelp, CommandUsageError
+from .config import CLIConfig
+from .console import ConsoleMessageSource
 from .context import CommandContext
 from .registry import CommandRegistry
 from .result import CommandResult
 
-if TYPE_CHECKING:
-    from purchasing_automation.logging_setup import LogManager
-
-
 class CLI:
     def __init__(self, config: CLIConfig | None = None, *, services: Mapping[str, Any] | None = None,
-                 logger: logging.Logger | None = None, log_manager: LogManager | None = None) -> None:
+                 logger: logging.Logger | None = None) -> None:
         self.config = config or CLIConfig()
-        self.logger = logger or get_logger("cli")
-        self.log_manager = log_manager
+        self.logger = logger or logging.getLogger(__name__)
         self.commands = CommandRegistry()
         self.context = CommandContext(
             cli=self, config=self.config, logger=self.logger,
@@ -132,11 +126,13 @@ class CLI:
                 self.logger.exception("Cleanup callback failed")
         self.logger.info("CLI closed (cleanup_errors=%s)", len(self.cleanup_errors))
 
-    def start(self, welcome_screen: str | None = None, *, plain: bool = False) -> int:
+    def start(self, welcome_screen: str | None = None, *, plain: bool = False,
+              console_messages: ConsoleMessageSource | None = None) -> int:
         from .terminal import run_interactive
 
         try:
-            return run_interactive(self, welcome_screen=welcome_screen, plain=plain)
+            return run_interactive(self, welcome_screen=welcome_screen, plain=plain,
+                                   console_messages=console_messages)
         finally:
             self.close()
 

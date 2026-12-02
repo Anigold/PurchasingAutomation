@@ -26,6 +26,7 @@ from prompt_toolkit.styles import Style
 from prompt_toolkit.widgets import Frame, TextArea
 
 from .completion import CLICompleter
+from .console import ConsoleMessageSource
 from .rendering import ResultRenderer
 from .result import CommandResult
 
@@ -36,7 +37,6 @@ if TYPE_CHECKING:
 def _history(cli: CLI) -> History:
     if not cli.config.history_enabled:
         return InMemoryHistory()
-    assert cli.config.history_file is not None
     cli.config.history_file.parent.mkdir(parents=True, exist_ok=True)
     return FileHistory(str(cli.config.history_file))
 
@@ -57,8 +57,10 @@ class TerminalUI:
     """
 
     def __init__(self, cli: CLI, *, input: Input | None = None, output: Output | None = None,
-                 welcome_screen: str | None = None) -> None:
+                 welcome_screen: str | None = None,
+                 console_messages: ConsoleMessageSource | None = None) -> None:
         self.cli = cli
+        self.console_messages = console_messages
         self.renderer = ResultRenderer()
         self.busy = False
         self.quit_requested = False
@@ -193,8 +195,8 @@ class TerminalUI:
         def post_log(message: str) -> None:
             loop.call_soon_threadsafe(self.append_console, message)
 
-        subscription = (self.cli.log_manager.console(post_log)
-                        if self.cli.log_manager is not None else nullcontext())
+        subscription = (self.console_messages.subscribe(post_log)
+                        if self.console_messages is not None else nullcontext())
         with subscription:
             try:
                 return await self.application.run_async()
@@ -207,15 +209,16 @@ class TerminalUI:
         return asyncio.run(self.run_async())
 
 
-def run_plain(cli: CLI, *, welcome_screen: str | None = None) -> int:
+def run_plain(cli: CLI, *, welcome_screen: str | None = None,
+              console_messages: ConsoleMessageSource | None = None) -> int:
     """A normal prompt for --plain, or a prompt-free loop when input is piped."""
     interactive = sys.stdin.isatty() and sys.stdout.isatty()
     session = (PromptSession(history=_history(cli), completer=ThreadedCompleter(CLICompleter(cli)))
                if interactive else None)
     if interactive:
         print(welcome_screen or f"{cli.config.title}\nType 'help' to see available commands.")
-    subscription = (cli.log_manager.console(lambda message: print(message, file=sys.stderr, flush=True))
-                    if cli.log_manager is not None else nullcontext())
+    subscription = (console_messages.subscribe(lambda message: print(message, file=sys.stderr, flush=True))
+                    if console_messages is not None else nullcontext())
     # Keep messages from service threads above the normal prompt as well.
     with subscription, (patch_stdout(raw=True) if interactive else nullcontext()):
         return _run_plain_loop(cli, session, interactive)
@@ -245,7 +248,8 @@ def _run_plain_loop(cli: CLI, session: PromptSession | None, interactive: bool) 
     return status
 
 
-def run_interactive(cli: CLI, *, welcome_screen: str | None = None, plain: bool = False) -> int:
+def run_interactive(cli: CLI, *, welcome_screen: str | None = None, plain: bool = False,
+                    console_messages: ConsoleMessageSource | None = None) -> int:
     if plain or not (sys.stdin.isatty() and sys.stdout.isatty()):
-        return run_plain(cli, welcome_screen=welcome_screen)
-    return TerminalUI(cli, welcome_screen=welcome_screen).run()
+        return run_plain(cli, welcome_screen=welcome_screen, console_messages=console_messages)
+    return TerminalUI(cli, welcome_screen=welcome_screen, console_messages=console_messages).run()

@@ -1,5 +1,8 @@
 import argparse
 import io
+import subprocess
+import sys
+import textwrap
 from contextlib import redirect_stderr
 
 from purchasing_automation.cli import CLI, Command, CommandResult
@@ -10,6 +13,30 @@ from tests.helpers import CLITestCase
 
 
 class CLIExecutionTests(CLITestCase):
+    def test_cli_runs_with_application_and_custom_logging_imports_blocked(self):
+        script = textwrap.dedent('''
+            import importlib.abc
+            import sys
+            from pathlib import Path
+
+            blocked = ("purchasing_automation.logging", "purchasing_automation.logging_setup",
+                       "purchasing_automation.config", "purchasing_automation.application")
+            class DenyApplication(importlib.abc.MetaPathFinder):
+                def find_spec(self, fullname, path=None, target=None):
+                    if any(fullname == prefix or fullname.startswith(prefix + ".") for prefix in blocked):
+                        raise ImportError("Independent CLI imported " + fullname)
+            sys.meta_path.insert(0, DenyApplication())
+            from purchasing_automation.cli import CLI, CLIConfig
+            with CLI(CLIConfig(history_file=Path(sys.argv[1]), history_enabled=False)) as cli:
+                assert cli.execute("about").exit_code == 0
+                assert cli.execute("help").exit_code == 0
+                assert "logs" not in cli.commands
+            assert not Path(sys.argv[1]).exists()
+        ''')
+        result = subprocess.run([sys.executable, "-c", script, str(self.root / "history")],
+                                capture_output=True, text=True)
+        self.assertEqual(result.returncode, 0, result.stderr)
+
     def test_help_and_invalid_arguments_leave_session_usable(self):
         for line, status in [("about --help", 0), ("about --unknown", 2), ("unknown", 2),
                              ('help "unterminated', 2)]:

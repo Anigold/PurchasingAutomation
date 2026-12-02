@@ -97,9 +97,16 @@ configuration. Startup creates directories only when needed; importing or
 constructing the CLI does not write files. Local configuration and runtime data
 are excluded from Git.
 
+`load_config()` returns an `AppConfig` with separate `cli` and `logging`
+configurations. `CLIConfig` owns only command input and terminal settings;
+`LoggingConfig` owns log destinations, levels, and rotation. The application
+loader maps the existing TOML sections and paths into these two configurations.
+
 ## Logging
 
-Logging is managed centrally by `LogManager` in `logging_setup.py`. Each session
+Logging is an independent subsystem in `purchasing_automation.logging`, alongside
+the `cli` package. It can run in a script or background service without importing
+the CLI, application configuration, or terminal dependencies. Each session
 has an ID, and log records include timestamps, severity, and the component name.
 The file also includes source filenames, line numbers, and full exception
 tracebacks. Command lifecycle records include the command name, exit status,
@@ -142,7 +149,7 @@ self.context.logger.warning("Vendor minimum has not been met")
 Services can use a named logger without knowing about the CLI:
 
 ```python
-from purchasing_automation.logging_setup import get_logger
+from purchasing_automation.logging import get_logger
 
 logger = get_logger(__name__)
 
@@ -155,22 +162,50 @@ def download_orders(client):
         raise
 ```
 
-Getting a logger creates no files and adds no handlers. The application configures
-logging once at startup, shares the manager with the CLI, and closes it after
-resource cleanup. Repeated starts of the same manager do not duplicate records;
-a second active manager is rejected. For a programmatic interactive application,
-pass the manager when creating the CLI:
+Getting a logger creates no files and adds no handlers. A headless application can
+configure and own logging directly:
+
+```python
+from pathlib import Path
+from purchasing_automation.logging import LoggingConfig, LogManager
+
+with LogManager(LoggingConfig(file=Path("logs/jobs.log"))) as logging_service:
+    logger = logging_service.get_logger("scheduled_job")
+    logger.info("Job started")
+```
+
+The purchasing application owns the logging lifecycle. The CLI receives a
+standard Python logger and an optional `ConsoleMessageSource`, whose only method
+is a scoped `subscribe(listener)` operation. The terminal subscribes to these
+messages while running and schedules display updates on the UI thread. Other
+message sources can use the same interface.
+
+The `logs` command lives in the application's `commands/` package and uses the
+injected `logging` service. The reusable CLI's built-in commands cover help,
+application information, clearing panels, and exit. Closing the CLI removes its
+display subscription and leaves the application-owned logging service running.
+
+For an interactive application, wire the two independent systems at startup:
 
 ```python
 from purchasing_automation.application import create_cli
 from purchasing_automation.config import load_config
-from purchasing_automation.logging_setup import LogManager
+from purchasing_automation.logging import LogManager
 
 config = load_config()
-with LogManager(config) as log_manager:
-    with create_cli(config, log_manager=log_manager) as cli:
-        cli.start()
+with LogManager(config.logging) as logging_service:
+    with create_cli(
+        config.cli,
+        services={"logging": logging_service},
+        logger=logging_service.get_logger("cli"),
+    ) as cli:
+        cli.start(console_messages=logging_service)
 ```
+
+The outer context closes logging after CLI resource cleanup. Repeated starts of
+the same manager do not duplicate records; a second active manager is rejected.
+`logging_setup.py` retains compatibility imports for the logging API; all
+implementation and logging configuration live in the `logging/` package.
 
 ## Add an automation command
 
@@ -245,16 +280,19 @@ failures are logged, and remaining hooks still run.
 | `cli/cli.py` | Custom `CLI` class: dispatch, error boundaries, resource lifecycle |
 | `cli/command.py` | Command contract and safe argument parser |
 | `cli/context.py` | Explicit service dependencies and shared session state |
+| `cli/config.py` | CLI presentation and history settings |
+| `cli/console.py` | Generic input for messages from external services |
 | `cli/registry.py` | Command registration and recursive package discovery |
 | `cli/result.py` | Structured results |
 | `cli/completion.py` | Command, flag, choice, and quoted-value completion |
 | `cli/rendering.py` | Tables and other result formatting |
 | `cli/terminal.py` | Panel interface and plain prompt |
 | `cli/builtins/` | General CLI commands |
-| `commands/` | Purchasing-specific command modules |
+| `commands/` | Application command adapters, including the `logs` viewer |
 | `application.py` | Application wiring |
-| `config.py` | Central settings and paths |
-| `logging_setup.py` | Named loggers, rotating files, session IDs, and console delivery |
+| `config.py` | Application configuration; composes CLI and logging settings |
+| `logging/config.py` | Independent log destinations, levels, and rotation settings |
+| `logging/manager.py` | Named loggers, rotating files, session IDs, and message subscriptions |
 
 ## Tests
 
@@ -266,4 +304,6 @@ python -m unittest discover -s tests -v
 
 Tests exercise discovery, dependency injection, malformed arguments, quoted-name
 completion, configuration, result rendering, shutdown, and actual terminal input
-through a simulated terminal. They do not contact Craftable, vendors, or email.
+through a simulated terminal. Isolation tests run each subsystem with imports of
+the other blocked, and verify that CLI shutdown leaves logging running. Tests
+do not contact Craftable, vendors, or email.
