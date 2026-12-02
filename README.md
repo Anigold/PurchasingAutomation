@@ -1,8 +1,8 @@
 # PurchasingAutomation
 
-A Python CLI foundation for purchasing and inventory automations. This first
-iteration supplies the command framework and terminal interface. Craftable,
-vendor ordering, and email integrations will be connected as separate services.
+A Python toolkit for purchasing and inventory automations, with independent
+domain models, logging, and a command framework with a terminal interface.
+Craftable, vendor ordering, and email integrations connect as separate services.
 
 ## Install and run
 
@@ -101,6 +101,65 @@ are excluded from Git.
 configurations. `CLIConfig` owns only command input and terminal settings;
 `LoggingConfig` owns log destinations, levels, and rotation. The application
 loader maps the existing TOML sections and paths into these two configurations.
+
+## Domains
+
+The independent `purchasing_automation.domain` package brings over the operational
+models from [WorkBot/main](https://github.com/Anigold/RandomStuff/tree/305fe4545a6ba425be1776fe7694520d85d0c121/WorkBot/main/backend/domain).
+It contains data models and pure business operations; services and adapters can
+use them from a CLI, script, or another application.
+
+| Domain | Public models / operations |
+| --- | --- |
+| Orders | `Order`, `OrderItem`, `OrderCombiner`, `CombinedOrdersData` |
+| Items | `Item`, `StoreItemInfo`, `VendorItemInfo` |
+| Vendors | `Vendor`, `ContactInfo`, `OrderingInfo`, `ScheduleEntry` |
+| Stores | `Store`, `StoreContact` |
+| Transfers | `Transfer`, `TransferItem`, `order_to_transfer` |
+| Audits | `Audit`, `AuditItem`, `AUDIT_TYPES` |
+| Work tasks | `ToDo`, `ToDoKind` |
+
+Items retain category/subcategory, counting units, aliases, inventory flags,
+store quantities, and multiple vendor sources. Vendors retain contact and
+ordering details, delivery schedules, minimums, and per-store vendor identifiers.
+
+```python
+from decimal import Decimal
+from purchasing_automation.domain import Order, OrderItem, order_to_transfer
+
+order = Order(
+    store="Triphammer",
+    vendor="Commissary",
+    date="2026-12-02",
+    items=[OrderItem(sku="FLOUR", name="Flour", quantity="1.5", cost_per="12.40")],
+)
+assert order.total_cost == Decimal("18.60")
+
+transfer = order_to_transfer(order, origin="Bakery")
+assert transfer.destination == "Triphammer"
+```
+
+Prices and fractional quantities accept Decimal, strings, integers, and floats and are normalized
+to finite Decimal values. An omitted order-line total follows quantity × price
+as those values change. An explicit total, including zero, preserves the amount
+reported by the source; assigning `None` restores calculated pricing. Order
+totals are derived from current lines instead of a cached initialization value.
+Signed quantities and prices can represent returns or credits. Currency rounding
+is left to the relevant vendor/export adapter.
+
+`OrderCombiner.combine(orders)` builds the familiar item/store quantity matrix
+for a single vendor. The caller supplies compatible purchase units for an item.
+`Vendor.minimums_met(value=..., cases=...)` reports both minimums without blocking
+submission; the application supplies the applicable case count. Transfer
+conversion takes an explicit origin and creates new transfer lines.
+
+Audit types remain FULL/PARTIAL, and an uncounted quantity (`None` or blank input)
+stays distinct from an explicit zero. Dates, cutoff times, and task due times
+retain the legacy string fields so format parsing remains with adapters. Vendor
+task keys merge by vendor/store; custom task keys also include the title.
+
+The package imports only the Python standard library and other domain modules.
+It creates no files, log handlers, browser sessions, or database connections.
 
 ## Logging
 
@@ -289,6 +348,7 @@ failures are logged, and remaining hooks still run.
 | `cli/terminal.py` | Panel interface and plain prompt |
 | `cli/builtins/` | General CLI commands |
 | `commands/` | Application command adapters, including the `logs` viewer |
+| `domain/` | Independent orders, items, vendors, stores, transfers, audits, and tasks |
 | `application.py` | Application wiring |
 | `config.py` | Application configuration; composes CLI and logging settings |
 | `logging/config.py` | Independent log destinations, levels, and rotation settings |
@@ -302,8 +362,9 @@ After installing the package:
 python -m unittest discover -s tests -v
 ```
 
-Tests exercise discovery, dependency injection, malformed arguments, quoted-name
-completion, configuration, result rendering, shutdown, and actual terminal input
+Tests exercise domain calculations and conversions, discovery, dependency injection,
+malformed arguments, quoted-name completion, configuration, result rendering,
+shutdown, and actual terminal input
 through a simulated terminal. Isolation tests run each subsystem with imports of
 the other blocked, and verify that CLI shutdown leaves logging running. Tests
 do not contact Craftable, vendors, or email.
