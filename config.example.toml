@@ -1,0 +1,18 @@
+# Copy to purchasing.toml, or select a file with --config / PURCHASING_CONFIG.
+# Relative paths are resolved against this file's directory.
+
+[cli]
+title = "Purchasing Automation"
+prompt = "Purchasing> "
+mouse_support = true
+history_enabled = true
+max_console_lines = 2000
+
+[paths]
+data_dir = "~/.purchasing-automation"
+# Defaults: <data_dir>/history and <data_dir>/logs/purchasing.log
+# history_file = "./data/history"
+# log_file = "./logs/purchasing.log"
+
+[logging]
+level = "INFO"
