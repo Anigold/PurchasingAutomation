@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import asyncio
 import sys
+from contextlib import nullcontext
 from typing import TYPE_CHECKING, TextIO
 
 from prompt_toolkit import Application, PromptSession
@@ -19,6 +20,7 @@ from prompt_toolkit.layout.controls import FormattedTextControl
 from prompt_toolkit.layout.dimension import Dimension
 from prompt_toolkit.layout.menus import CompletionsMenu
 from prompt_toolkit.output import Output
+from prompt_toolkit.patch_stdout import patch_stdout
 from prompt_toolkit.shortcuts import clear
 from prompt_toolkit.styles import Style
 from prompt_toolkit.widgets import Frame, TextArea
@@ -186,12 +188,20 @@ class TerminalUI:
         self.console.buffer.set_document(Document(combined, len(combined)), bypass_readonly=True)
 
     async def run_async(self) -> int:
-        try:
-            return await self.application.run_async()
-        finally:
-            # A failed terminal/EOF must not close services while a worker uses them.
-            if self._command_task is not None:
-                await asyncio.shield(self._command_task)
+        loop = asyncio.get_running_loop()
+
+        def post_log(message: str) -> None:
+            loop.call_soon_threadsafe(self.append_console, message)
+
+        subscription = (self.cli.log_manager.console(post_log)
+                        if self.cli.log_manager is not None else nullcontext())
+        with subscription:
+            try:
+                return await self.application.run_async()
+            finally:
+                # A failed terminal/EOF must not close services while a worker uses them.
+                if self._command_task is not None:
+                    await asyncio.shield(self._command_task)
 
     def run(self) -> int:
         return asyncio.run(self.run_async())
@@ -204,6 +214,14 @@ def run_plain(cli: CLI, *, welcome_screen: str | None = None) -> int:
                if interactive else None)
     if interactive:
         print(welcome_screen or f"{cli.config.title}\nType 'help' to see available commands.")
+    subscription = (cli.log_manager.console(lambda message: print(message, file=sys.stderr, flush=True))
+                    if cli.log_manager is not None else nullcontext())
+    # Keep messages from service threads above the normal prompt as well.
+    with subscription, (patch_stdout(raw=True) if interactive else nullcontext()):
+        return _run_plain_loop(cli, session, interactive)
+
+
+def _run_plain_loop(cli: CLI, session: PromptSession | None, interactive: bool) -> int:
     status = 0
     while not cli.exit_requested:
         try:

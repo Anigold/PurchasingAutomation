@@ -15,4 +15,8 @@ data_dir = "~/.purchasing-automation"
 # log_file = "./logs/purchasing.log"
 
 [logging]
+# File and Console thresholds are independent. Use DEBUG in the file for diagnostics.
 level = "INFO"
+console_level = "INFO"
+max_bytes = 2000000
+backup_count = 3

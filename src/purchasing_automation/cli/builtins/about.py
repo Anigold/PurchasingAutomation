@@ -19,6 +19,8 @@ class About(Command):
              "Data directory": self.context.config.data_dir,
              "History": self.context.config.history_file if self.context.config.history_enabled else "Disabled",
              "Log": self.context.config.log_file,
+             "Log levels (file / console)": (f"{self.context.config.log_level} / "
+                                              f"{self.context.config.log_console_level}"),
              "Services": ", ".join(sorted(self.context.services)) or "None connected yet"},
             title="About",
         )

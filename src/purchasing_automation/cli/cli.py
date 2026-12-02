@@ -4,23 +4,29 @@ from __future__ import annotations
 
 import logging
 import shlex
+import time
 from collections.abc import Callable, Mapping, Sequence
 from types import MappingProxyType
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 from purchasing_automation.config import CLIConfig
+from purchasing_automation.logging_setup import get_logger
 
 from .command import Command, CommandHelp, CommandUsageError
 from .context import CommandContext
 from .registry import CommandRegistry
 from .result import CommandResult
 
+if TYPE_CHECKING:
+    from purchasing_automation.logging_setup import LogManager
+
 
 class CLI:
     def __init__(self, config: CLIConfig | None = None, *, services: Mapping[str, Any] | None = None,
-                 logger: logging.Logger | None = None) -> None:
+                 logger: logging.Logger | None = None, log_manager: LogManager | None = None) -> None:
         self.config = config or CLIConfig()
-        self.logger = logger or logging.getLogger(__name__)
+        self.logger = logger or get_logger("cli")
+        self.log_manager = log_manager
         self.commands = CommandRegistry()
         self.context = CommandContext(
             cli=self, config=self.config, logger=self.logger,
@@ -48,6 +54,7 @@ class CLI:
         try:
             tokens = shlex.split(raw)
         except ValueError as exc:
+            self.logger.warning("Command input could not be parsed: %s", exc)
             return CommandResult.error(f"Could not parse command: {exc}", exit_code=2)
         if not tokens:
             return CommandResult()
@@ -59,11 +66,14 @@ class CLI:
             return CommandResult.error("This CLI has been closed.")
         command = self.commands.get(command_name)
         if command is None:
+            self.logger.warning("Unknown command: %s", command_name)
             return CommandResult.error(
                 f"Unknown command: {command_name!r}. Type 'help' to list commands.", exit_code=2
             )
         # Arguments may eventually contain credentials; log names, not raw input.
         self.logger.info("Executing command %s", command.name)
+        started = time.perf_counter()
+        exception_logged = False
         try:
             result = command.command(list(args))
             if result is None:
@@ -85,10 +95,21 @@ class CLI:
         except KeyboardInterrupt:
             result = CommandResult.error("Command interrupted.", exit_code=130)
         except Exception as exc:
-            self.logger.exception("Command %s failed", command.name)
+            self.logger.exception("Command %s failed", command.name, extra={"command": command.name})
+            exception_logged = True
             result = CommandResult.error(f"{command.name}: {exc}")
         self.exit_requested = self.exit_requested or result.exit_requested
-        self.logger.info("Command %s finished with status %s", command.name, result.exit_code)
+        duration = time.perf_counter() - started
+        level = (logging.INFO if result.exit_code == 0 else
+                 logging.WARNING if result.exit_code in {2, 130} else logging.ERROR)
+        if result.kind == "error" and result.exit_code not in {2, 130} and not exception_logged:
+            self.logger.error("Command %s reported an error: %s", command.name, result.payload)
+        self.logger.log(
+            level, "Command %s finished (status=%s, duration=%.3fs)",
+            command.name, result.exit_code, duration,
+            extra={"command": command.name, "exit_code": result.exit_code,
+                   "duration_seconds": duration},
+        )
         return result
 
     def register_cleanup(self, callback: Callable[[], object]) -> None:
@@ -109,6 +130,7 @@ class CLI:
             except Exception as exc:
                 self.cleanup_errors.append(exc)
                 self.logger.exception("Cleanup callback failed")
+        self.logger.info("CLI closed (cleanup_errors=%s)", len(self.cleanup_errors))
 
     def start(self, welcome_screen: str | None = None, *, plain: bool = False) -> int:
         from .terminal import run_interactive

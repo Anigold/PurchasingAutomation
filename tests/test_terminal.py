@@ -13,6 +13,7 @@ from purchasing_automation.application import create_cli
 from purchasing_automation.cli import Command, CommandResult
 from purchasing_automation.cli.terminal import TerminalUI
 from purchasing_automation.config import CLIConfig
+from purchasing_automation.logging_setup import LogManager
 
 
 async def eventually(predicate, timeout=3):
@@ -101,6 +102,51 @@ class TerminalTests(IsolatedAsyncioTestCase):
                 if not running.done():
                     ui.application.exit()
                     await running
+
+    async def test_worker_logs_are_displayed_live_on_the_ui_thread(self):
+        finish = threading.Event()
+        ui_thread = threading.get_ident()
+
+        class Progress(Command):
+            name = "progress"
+
+            def command(self, args):
+                self.context.logger.info("Downloading vendor orders")
+                if not finish.wait(5):
+                    raise RuntimeError("Test worker timed out")
+                return CommandResult.text("Download complete")
+
+        with LogManager(self.config) as manager:
+            with create_cli(self.config, log_manager=manager) as cli, create_pipe_input() as pipe:
+                cli.register_command(Progress)
+                ui = TerminalUI(cli, input=pipe, output=DummyOutput())
+                append = ui.append_console
+                write_threads = []
+
+                def record_append(message):
+                    write_threads.append(threading.get_ident())
+                    append(message)
+
+                ui.append_console = record_append
+                running = asyncio.create_task(ui.run_async())
+                try:
+                    await eventually(lambda: ui.application.is_running)
+                    pipe.send_text("progress\r")
+                    await eventually(lambda: "Downloading vendor orders" in ui.console.text)
+                    self.assertTrue(ui.busy)
+                    self.assertEqual(set(write_threads), {ui_thread})
+                    finish.set()
+                    await eventually(lambda: "Download complete" in ui.console.text)
+                    pipe.send_text("exit\r")
+                    await asyncio.wait_for(running, 3)
+                    manager.get_logger("orders").info("After the terminal closed")
+                    await asyncio.sleep(0)
+                    self.assertNotIn("After the terminal closed", ui.console.text)
+                finally:
+                    finish.set()
+                    if not running.done():
+                        ui.application.exit()
+                        await running
 
     async def test_clear_and_empty_output_remove_previous_panel_content(self):
         with create_pipe_input() as pipe:

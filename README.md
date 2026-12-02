@@ -55,6 +55,8 @@ closed. Forced cancellation of synchronous browser operations is not included.
 | `help` | List registered commands |
 | `help <command>` | Show a command's usage and options |
 | `about` | Show version, paths, and connected service names |
+| `logs [--lines N]` | Show recent lines from the current log file in Details |
+| `logs --status` | Show log location, levels, rotation settings, and session ID |
 | `clear [console\|details\|both]` | Clear panels; defaults to both |
 | `exit` / `quit` | End the session |
 
@@ -94,6 +96,81 @@ logs are `logs/purchasing.log` within that directory. History can be disabled in
 configuration. Startup creates directories only when needed; importing or
 constructing the CLI does not write files. Local configuration and runtime data
 are excluded from Git.
+
+## Logging
+
+Logging is managed centrally by `LogManager` in `logging_setup.py`. Each session
+has an ID, and log records include timestamps, severity, and the component name.
+The file also includes source filenames, line numbers, and full exception
+tracebacks. Command lifecycle records include the command name, exit status,
+and elapsed time; raw command argument lists are not recorded.
+
+INFO, WARNING, and ERROR messages appear live in the Console panel, including
+messages produced by automation worker threads. Console updates are delivered
+on the UI thread. In plain and single-command modes, logs go to stderr while
+command output stays on stdout. Full tracebacks are kept in the file.
+
+The existing `logging.level` setting controls file verbosity. Console verbosity
+and file rotation are configured independently:
+
+```toml
+[logging]
+level = "DEBUG"
+console_level = "INFO"
+max_bytes = 2000000
+backup_count = 3
+```
+
+Both levels default to INFO. Supported levels are DEBUG, INFO, WARNING, ERROR,
+and CRITICAL, with case-insensitive configuration. Rotation defaults to about
+2 MB per file with three backups (`purchasing.log.1` through `.3`). Size and
+backup count must be positive integers. Change the settings and restart the CLI
+to apply them. The log path remains configurable as `paths.log_file`.
+
+Use `logs` for the most recent 100 lines, `logs --lines 30` for a shorter view,
+or `logs --status` to check the active configuration. The viewer reads the
+current file, including multiline tracebacks; older rotated files stay on disk.
+It accepts 1–1000 lines.
+
+Commands can use the logger already supplied through their context:
+
+```python
+self.context.logger.info("Downloading store orders")
+self.context.logger.warning("Vendor minimum has not been met")
+```
+
+Services can use a named logger without knowing about the CLI:
+
+```python
+from purchasing_automation.logging_setup import get_logger
+
+logger = get_logger(__name__)
+
+def download_orders(client):
+    logger.info("Starting order download")
+    try:
+        return client.download()
+    except Exception:
+        logger.exception("Order download failed")
+        raise
+```
+
+Getting a logger creates no files and adds no handlers. The application configures
+logging once at startup, shares the manager with the CLI, and closes it after
+resource cleanup. Repeated starts of the same manager do not duplicate records;
+a second active manager is rejected. For a programmatic interactive application,
+pass the manager when creating the CLI:
+
+```python
+from purchasing_automation.application import create_cli
+from purchasing_automation.config import load_config
+from purchasing_automation.logging_setup import LogManager
+
+config = load_config()
+with LogManager(config) as log_manager:
+    with create_cli(config, log_manager=log_manager) as cli:
+        cli.start()
+```
 
 ## Add an automation command
 
@@ -177,6 +254,7 @@ failures are logged, and remaining hooks still run.
 | `commands/` | Purchasing-specific command modules |
 | `application.py` | Application wiring |
 | `config.py` | Central settings and paths |
+| `logging_setup.py` | Named loggers, rotating files, session IDs, and console delivery |
 
 ## Tests
 

@@ -12,7 +12,7 @@ from .application import create_cli
 from .cli.registry import CommandRegistrationError
 from .cli.terminal import write_result
 from .config import ConfigurationError, load_config
-from .logging_setup import configured_logging
+from .logging_setup import LogManager
 
 
 def main(argv: Sequence[str] | None = None) -> int:
@@ -27,10 +27,11 @@ def main(argv: Sequence[str] | None = None) -> int:
     options = parser.parse_args(argv)
     try:
         config = load_config(options.config)
-        with configured_logging(config) as logger:
-            with create_cli(config, logger=logger) as cli:
+        with LogManager(config) as log_manager:
+            with create_cli(config, log_manager=log_manager) as cli:
                 if options.command:
-                    result = cli.execute(options.command[0], options.command[1:])
+                    with log_manager.console(lambda message: print(message, file=sys.stderr, flush=True)):
+                        result = cli.execute(options.command[0], options.command[1:])
                     write_result(result)
                     return result.exit_code
                 return cli.start(plain=options.plain)
