@@ -110,7 +110,7 @@ class CLIExecutionTests(CLITestCase):
     def test_help_lists_each_command_once_and_supports_aliases(self):
         result = self.cli.execute("help")
         names = [row[0] for row in result.payload.rows]
-        self.assertEqual(names, ["about", "clear", "db", "exit", "help", "logs"])
+        self.assertEqual(names, ["about", "clear", "db", "exit", "help", "logs", "sync"])
         alias_help = ResultRenderer().plain_text(self.cli.execute("help", ["quit"]))
         self.assertIn("usage: exit", alias_help)
         self.assertEqual(self.cli.execute("help", ["missing"]).exit_code, 2)

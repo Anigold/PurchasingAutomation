@@ -1,0 +1,19 @@
+{
+  "orders": [
+    {
+      "store": "Triphammer",
+      "vendor": "Example Supplier",
+      "date": "2026-12-02",
+      "items": [
+        {
+          "name": "Flour",
+          "sku": "000123",
+          "pack_size": "1/50 LB",
+          "quantity": "1.5",
+          "price": "28.90",
+          "extended_price": "43.35"
+        }
+      ]
+    }
+  ]
+}

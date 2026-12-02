@@ -18,10 +18,12 @@ class OrderRepository(Repository):
                                                "order_date": order.date})
             self.session.execute("DELETE FROM order_items WHERE order_id = ?", (key,))
             for position, line in enumerate(order.items):
-                self.session.execute("INSERT INTO order_items VALUES (?, ?, ?, ?, ?, ?, ?)",
+                self.session.execute("INSERT INTO order_items "
+                                     "(order_id, position, item_id, sku, quantity, cost_per, total_override, pack_size) "
+                                     "VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
                                      (key, position, line.item.id, line.sku,
                                       decimal_text(line.quantity, "Order quantity"), decimal_text(line.cost_per, "Unit cost"),
-                                      optional_decimal_text(line.total_cost_override, "Line total")))
+                                      optional_decimal_text(line.total_cost_override, "Line total"), line.pack_size))
         self.session.assign_id(order, key)
         return key
 
@@ -34,7 +36,7 @@ class OrderRepository(Repository):
         if row is None:
             return None
         lines = [OrderItem(item=self._item(r["item_id"]), sku=r["sku"], quantity=r["quantity"],
-                           cost_per=r["cost_per"], total_cost=r["total_override"])
+                           cost_per=r["cost_per"], total_cost=r["total_override"], pack_size=r["pack_size"])
                  for r in self.session.execute("SELECT * FROM order_items WHERE order_id = ? ORDER BY position", (key,))]
         return Order(store=row["store_name"], vendor=row["vendor_name"], date=row["order_date"], items=lines, id=row["id"])
 

@@ -18,12 +18,13 @@ class OrderItem(_ItemWrapper):
     quantity-times-price calculation after applying an override.
     """
 
-    __slots__ = ("sku", "_quantity", "_cost_per", "_total_override")
+    __slots__ = ("sku", "pack_size", "_quantity", "_cost_per", "_total_override")
 
     def __init__(self, item: Item, sku: str, quantity: Number, cost_per: Number,
-                 total_cost: Number | None = None) -> None:
+                 total_cost: Number | None = None, pack_size: str | None = None) -> None:
         super().__init__(item)
         self.sku = sku
+        self.pack_size = pack_size
         self.quantity = quantity
         self.cost_per = cost_per
         self.total_cost = total_cost

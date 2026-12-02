@@ -365,7 +365,7 @@ class DatabaseTests(TestCase):
             upgraded = Database(self.file)
             upgraded.initialize()
             with upgraded.session() as session:
-                self.assertEqual(session.execute("PRAGMA user_version").fetchone()[0], 2)
+                self.assertEqual(session.execute("PRAGMA user_version").fetchone()[0], len(migrations))
                 self.assertEqual(session.tasks.get(task.id).title, "Preserved task")
                 self.assertIsNone(session.execute("SELECT external_reference FROM tasks").fetchone()[0])
 
